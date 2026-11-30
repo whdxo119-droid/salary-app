@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#1e293b" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="내 연봉테이블" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <title>내 연봉테이블</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'Apple SD Gothic Neo', 'Malgun Gothic', 'sans-serif'],
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      overscroll-behavior-y: none;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .hide-scrollbar::-webkit-scrollbar { display: none; }
+    .hide-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .pb-safe { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px)); }
+    .bottom-nav-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+    @keyframes slideUp {
+      from { transform: translateY(20px); opacity: 0; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up { animation: slideUp 0.22s ease-out forwards; }
+  </style>
+</head>
+<body class="bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-blue-500 selection:text-white">
+
+  <!-- Loading Overlay -->
+  <div id="loading-overlay" class="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm flex items-center justify-center">
+    <div class="bg-white dark:bg-slate-900 rounded-2xl px-6 py-5 shadow-2xl flex items-center gap-3">
+      <div class="w-5 h-5 border-2 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+      <span id="loading-text" class="text-sm font-semibold">구글 시트 동기화 중...</span>
+    </div>
+  </div>
+
+  <!-- App Shell -->
+  <div id="app" class="min-h-screen max-w-2xl mx-auto bg-slate-50 dark:bg-slate-900 shadow-xl flex flex-col relative">
+
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-sm">
+          <i data-lucide="wallet" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold leading-tight tracking-tight">내 연봉테이블</h1>
+          <p id="header-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400">구글 시트 실시간 연동</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1">
+        <button id="btn-sync" type="button" title="시트 새로고침" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" aria-label="새로고침">
+          <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-privacy" type="button" title="금액 가리기" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" aria-label="금액 숨기기 토글">
+          <i data-lucide="eye" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-theme" type="button" title="테마 전환" class="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" aria-label="다크모드 토글">
+          <i data-lucide="moon" class="w-4 h-4"></i>
+        </button>
+        <button id="btn-quick-add" type="button" class="ml-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white text-xs font-semibold flex items-center gap-1 shadow-sm transition-all">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+          <span>추가</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 px-4 pt-4 pb-safe space-y-4">
+
+      <!-- TAB 1: HOME -->
+      <section id="tab-home" class="tab-panel space-y-4">
+        <div class="rounded-2xl bg-gradient-to-br from-slate-900 via-blue-950 to-indigo-950 text-white p-5 shadow-lg relative overflow-hidden">
+          <div class="absolute -right-8 -top-8 w-36 h-36 rounded-full bg-blue-500/15 blur-2xl pointer-events-none"></div>
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span id="hero-rank-badge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/25 text-blue-200 border border-blue-400/20">-</span>
+              <p class="text-xs text-slate-300 mt-2">현재 연봉 (기본급 + 직무수당 × 12)</p>
+              <div id="hero-annual-salary" class="text-3xl font-extrabold tracking-tight tabular-nums mt-0.5">-</div>
+            </div>
+            <div class="text-right">
+              <p class="text-[11px] text-slate-300">누적 인상률</p>
+              <p id="hero-cum-raise" class="text-lg font-bold text-emerald-400 tabular-nums">-</p>
+              <p id="hero-cum-base" class="text-[10px] text-slate-400">최초 대비</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-white/10">
+            <div>
+              <p class="text-[11px] text-slate-300">최근 인상률</p>
+              <p id="hero-recent-raise" class="text-sm font-bold text-sky-300 tabular-nums mt-0.5">-</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-300">평균 인상률</p>
+              <p id="hero-avg-raise" class="text-sm font-bold text-white tabular-nums mt-0.5">-</p>
+            </div>
+            <div>
+              <p class="text-[11px] text-slate-300">월 고정급</p>
+              <p id="hero-monthly-fixed" class="text-sm font-bold text-white tabular-nums mt-0.5">-</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">최근 실수령액</span>
+              <span id="kpi-latest-month" class="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 font-medium">-</span>
+            </div>
+            <p id="kpi-latest-net" class="text-xl font-bold tabular-nums mt-1.5">-</p>
+            <p id="kpi-latest-gross" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">-</p>
+          </div>
+          <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">올해 누적 실수령</span>
+              <span id="kpi-ytd-year" class="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-300 font-medium">-</span>
+            </div>
+            <p id="kpi-ytd-net" class="text-xl font-bold tabular-nums mt-1.5">-</p>
+            <p id="kpi-ytd-months" class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 tabular-nums">-</p>
+          </div>
+          <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-slate-500 dark:text-slate-400">연말정산 환급 누계</span>
+              <span id="kpi-tax-span" class="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 font-medium">-</span>
+            </div>
+            <p id="kpi-tax-total" class="text-xl font-bold tabular-nums mt-1.5">-</p>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1">귀속 기준 환급 합계</p>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <h2 class="text-sm font-bold flex items-center gap-1.5">
+              <i data-lucide="calendar-range" class="w-4 h-4 text-blue-600 dark:text-blue-400"></i>
+              <span>기간별 실수령 추이</span>
+            </h2>
+            <div class="flex items-center gap-1">
+              <button type="button" data-range="all" class="period-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white">전체</button>
+              <button type="button" data-range="3y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">3년</button>
+              <button type="button" data-range="1y" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">1년</button>
+              <button type="button" data-range="ytd" class="period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">올해</button>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="filter-start" class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">시작 급여월</label>
+              <select id="filter-start" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-medium tabular-nums"></select>
+            </div>
+            <div>
+              <label for="filter-end" class="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">종료 급여월</label>
+              <select id="filter-end" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs font-medium tabular-nums"></select>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-1">
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">선택 기간 실수령 합계</p>
+              <p id="period-sum-net" class="text-base font-bold tabular-nums mt-0.5">-</p>
+            </div>
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3">
+              <p id="period-avg-label" class="text-[11px] text-slate-500 dark:text-slate-400">월평균</p>
+              <p id="period-avg-net" class="text-base font-bold tabular-nums mt-0.5 text-blue-600 dark:text-blue-400">-</p>
+            </div>
+          </div>
+
+          <div class="relative h-64 pt-1">
+            <canvas id="chart-monthly"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SALARY TABLE -->
+      <section id="tab-table" class="tab-panel hidden space-y-4">
+        <div>
+          <h2 class="text-base font-bold">직급·연도별 연봉 테이블</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">매년 4월 급여를 추가하면 시트 수식으로 자동 반영됩니다</p>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+          <div class="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">연봉 성장 그래프 (만원 / 인상률 %)</div>
+          <div class="relative h-56">
+            <canvas id="chart-raises"></canvas>
+          </div>
+        </div>
+
+        <div id="raise-cards" class="space-y-2.5"></div>
+
+        <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm space-y-3">
+          <h3 class="text-sm font-bold flex items-center gap-1.5">
+            <i data-lucide="bar-chart-3" class="w-4 h-4 text-indigo-500"></i>
+            <span>연도별 실지급 집계</span>
+          </h3>
+          <div class="overflow-x-auto -mx-2 px-2">
+            <table class="w-full text-xs text-right tabular-nums">
+              <thead>
+                <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400">
+                  <th class="py-2 text-left font-semibold">연도</th>
+                  <th class="py-2 font-semibold">개월</th>
+                  <th class="py-2 font-semibold">지급총액</th>
+                  <th class="py-2 font-semibold">실수령액</th>
+                  <th class="py-2 font-semibold">월평균</th>
+                  <th class="py-2 font-semibold">잔업수당</th>
+                </tr>
+              </thead>
+              <tbody id="yearly-table-body" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: MONTHLY PAYSTUBS -->
+      <section id="tab-monthly" class="tab-panel hidden space-y-3">
+        <div class="space-y-2.5">
+          <div class="relative">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
+            <input id="monthly-search" type="text" placeholder="급여월(예: 2026-10), 부서, 직위 검색..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          </div>
+          <div id="year-chips" class="flex items-center gap-1.5 overflow-x-auto hide-scrollbar pb-1"></div>
+        </div>
+
+        <div class="flex items-center justify-between px-1 text-xs text-slate-500 dark:text-slate-400">
+          <span id="monthly-count-label">총 0건</span>
+          <span id="monthly-filtered-avg" class="tabular-nums font-medium">-</span>
+        </div>
+
+        <div id="monthly-list" class="space-y-2.5"></div>
+      </section>
+
+      <!-- TAB 4: SIMULATOR & SYNC -->
+      <section id="tab-manage" class="tab-panel hidden space-y-4">
+        <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <div>
+              <h2 class="text-sm font-bold flex items-center gap-1.5">
+                <i data-lucide="calculator" class="w-4 h-4 text-blue-600 dark:text-blue-400"></i>
+                <span>다음 연봉 인상 시뮬레이터</span>
+              </h2>
+              <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">현재 연봉과 최근 평균 공제율을 기준으로 추정합니다</p>
+            </div>
+            <span id="sim-deduction-badge" class="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 tabular-nums">-</span>
+          </div>
+
+          <div class="space-y-3">
+            <div>
+              <div class="flex items-center justify-between text-xs mb-1">
+                <span class="font-medium text-slate-600 dark:text-slate-300">예상 인상률</span>
+                <span id="sim-rate-display" class="text-base font-bold text-blue-600 dark:text-blue-400 tabular-nums">+8.0%</span>
+              </div>
+              <input id="sim-rate-slider" type="range" min="0" max="25" step="0.5" value="8" class="w-full accent-blue-600 cursor-pointer" />
+            </div>
+            <div>
+              <label for="sim-target-input" class="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1">또는 목표 연봉 직접 입력 (만원)</label>
+              <div class="flex items-center gap-2">
+                <input id="sim-target-input" type="number" step="50" min="1000" max="50000" class="flex-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-sm font-bold tabular-nums" />
+                <span class="text-xs font-semibold text-slate-500">만원</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-700/70">
+            <div class="rounded-xl bg-blue-50/70 dark:bg-blue-950/40 p-3">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">예상 연봉</p>
+              <p id="sim-result-annual" class="text-base font-extrabold text-blue-700 dark:text-blue-300 tabular-nums mt-0.5">-</p>
+              <p id="sim-result-diff" class="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium tabular-nums mt-0.5">-</p>
+            </div>
+            <div class="rounded-xl bg-slate-50 dark:bg-slate-900/70 p-3">
+              <p class="text-[11px] text-slate-500 dark:text-slate-400">예상 월 고정급</p>
+              <p id="sim-result-monthly" class="text-base font-bold tabular-nums mt-0.5">-</p>
+              <p id="sim-result-net" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">-</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm space-y-3">
+          <h2 class="text-sm font-bold flex items-center gap-1.5">
+            <i data-lucide="cloud" class="w-4 h-4 text-emerald-500"></i>
+            <span>구글 시트 연동 상태</span>
+          </h2>
+          <p id="sync-status-text" class="text-xs text-slate-500 dark:text-slate-400">연동 대기 중...</p>
+          <div class="grid grid-cols-2 gap-2.5">
+            <button id="btn-sync-panel" type="button" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold">
+              <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+              <span>시트 다시 불러오기</span>
+            </button>
+            <button id="btn-export-csv" type="button" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold">
+              <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
+              <span>CSV 백업</span>
+            </button>
+            <button id="btn-open-setup" type="button" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-100 text-xs font-semibold">
+              <i data-lucide="key-round" class="w-4 h-4"></i>
+              <span>API 연결 설정</span>
+            </button>
+            <button id="btn-install-pwa" type="button" class="hidden flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold">
+              <i data-lucide="download" class="w-4 h-4"></i>
+              <span>앱 설치하기</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-2xl z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 bottom-nav-safe">
+      <div class="grid grid-cols-4 h-16">
+        <button type="button" data-tab="home" class="nav-btn flex flex-col items-center justify-center gap-1 text-blue-600 dark:text-blue-400 font-semibold">
+          <i data-lucide="layout-dashboard" class="w-5 h-5"></i>
+          <span class="text-[11px]">홈</span>
+        </button>
+        <button type="button" data-tab="table" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
+          <i data-lucide="trending-up" class="w-5 h-5"></i>
+          <span class="text-[11px]">연봉테이블</span>
+        </button>
+        <button type="button" data-tab="monthly" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
+          <i data-lucide="receipt" class="w-5 h-5"></i>
+          <span class="text-[11px]">월별명세</span>
+        </button>
+        <button type="button" data-tab="manage" class="nav-btn flex flex-col items-center justify-center gap-1 text-slate-500 dark:text-slate-400">
+          <i data-lucide="sliders-horizontal" class="w-5 h-5"></i>
+          <span class="text-[11px]">시뮬·관리</span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- MODAL: PAYSTUB DETAIL -->
+  <div id="modal-detail" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[88vh] flex flex-col shadow-2xl animate-slide-up overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <div>
+          <h3 id="detail-title" class="text-base font-bold tabular-nums">급여명세서</h3>
+          <p id="detail-sub" class="text-xs text-slate-500 dark:text-slate-400">-</p>
+        </div>
+        <button type="button" data-close-modal="modal-detail" class="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="detail-body" class="p-5 overflow-y-auto space-y-4"></div>
+      <div class="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 bg-slate-50 dark:bg-slate-950/50">
+        <button id="btn-detail-delete" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400">삭제</button>
+        <div class="flex items-center gap-2">
+          <button id="btn-detail-edit" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white">수정</button>
+          <button type="button" data-close-modal="modal-detail" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-800">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: ADD / EDIT MONTHLY -->
+  <div id="modal-monthly-form" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <form id="form-monthly" class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col shadow-2xl animate-slide-up overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="monthly-form-title" class="text-base font-bold">새 월 급여 추가</h3>
+        <button type="button" data-close-modal="modal-monthly-form" class="p-2 rounded-xl text-slate-500">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4 text-xs">
+        <input type="hidden" id="m-orig-month" />
+        <div class="grid grid-cols-3 gap-2.5">
+          <div>
+            <label for="m-month" class="block text-slate-500 mb-1 font-medium">급여월 *</label>
+            <input id="m-month" type="month" required class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 tabular-nums" />
+          </div>
+          <div>
+            <label for="m-dept" class="block text-slate-500 mb-1 font-medium">부서</label>
+            <input id="m-dept" type="text" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2" />
+          </div>
+          <div>
+            <label for="m-pos" class="block text-slate-500 mb-1 font-medium">직위</label>
+            <input id="m-pos" type="text" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2" />
+          </div>
+        </div>
+        <div class="rounded-xl bg-blue-50 dark:bg-blue-950/50 p-3 grid grid-cols-3 gap-2 text-center tabular-nums">
+          <div><p class="text-[10px] text-slate-500">지급총액</p><p id="m-calc-gross" class="font-bold mt-0.5">0원</p></div>
+          <div><p class="text-[10px] text-slate-500">공제총액</p><p id="m-calc-ded" class="font-bold text-rose-600 mt-0.5">0원</p></div>
+          <div><p class="text-[10px] text-slate-500">실수령액</p><p id="m-calc-net" class="font-bold text-blue-600 mt-0.5">0원</p></div>
+        </div>
+        <div>
+          <p class="font-bold text-slate-700 dark:text-slate-200 mb-2">지급 항목 (원)</p>
+          <div class="grid grid-cols-2 gap-2.5" id="m-pay-fields"></div>
+        </div>
+        <div>
+          <p class="font-bold text-slate-700 dark:text-slate-200 mb-2">공제 항목 (원 · 환급 시 마이너스)</p>
+          <div class="grid grid-cols-2 gap-2.5" id="m-ded-fields"></div>
+        </div>
+      </div>
+      <div class="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 flex justify-end gap-2 bg-slate-50 dark:bg-slate-950/50">
+        <button type="button" data-close-modal="modal-monthly-form" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-200 dark:bg-slate-800">취소</button>
+        <button type="submit" class="px-5 py-2 rounded-xl text-xs font-semibold bg-blue-600 text-white">시트에 저장</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- MODAL: CONFIRM -->
+  <div id="modal-confirm" class="fixed inset-0 z-50 hidden bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white dark:bg-slate-900 w-full max-w-sm rounded-2xl p-5 shadow-2xl space-y-4 animate-slide-up">
+      <h3 id="confirm-title" class="text-base font-bold">확인</h3>
+      <p id="confirm-msg" class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button id="btn-confirm-cancel" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800">취소</button>
+        <button id="btn-confirm-ok" type="button" class="px-4 py-2 rounded-xl text-xs font-semibold bg-rose-600 text-white">확인</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- MODAL: API SETUP (URL + TOKEN) -->
+  <div id="modal-setup" class="fixed inset-0 z-50 hidden bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <form id="form-setup" class="bg-white dark:bg-slate-900 w-full max-w-md rounded-3xl p-5 shadow-2xl space-y-4 animate-slide-up">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">구글 시트 API 연결</h3>
+          <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">내 휴대폰 브라우저에만 저장되며 외부로 공유되지 않아요</p>
+        </div>
+        <button id="btn-setup-close" type="button" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="space-y-3 text-xs">
+        <div>
+          <label for="setup-url" class="block text-slate-600 dark:text-slate-300 font-semibold mb-1">Apps Script 웹 앱 URL *</label>
+          <input id="setup-url" type="url" required placeholder="https://script.google.com/macros/s/.../exec" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs" />
+        </div>
+        <div>
+          <label for="setup-token" class="block text-slate-600 dark:text-slate-300 font-semibold mb-1">비밀 토큰 (API_TOKEN) *</label>
+          <input id="setup-token" type="password" required placeholder="Code.gs에 설정한 비밀번호" class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-3 py-2.5 text-xs" />
+        </div>
+      </div>
+      <button type="submit" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-sm">연결하고 데이터 불러오기</button>
+    </form>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold shadow-lg"></div>
+
+  <script>
+    const PAY_FIELDS = ['기본급', '직무수당', '직책수당', '잔업수당', '자격수당', '특별수당', '연차수당', '기타수당'];
+    const DED_FIELDS = ['소득세', '지방소득세', '건강보험', '국민연금', '고용보험', '장기요양보험', '상조회비', '가불금', '기타공제', '정산소득세', '정산지방소득세'];
+
+    let state = {
+      monthly: [],
+      raises: [],
+      syncedAt: '',
+      privacy: false,
+      dark: false,
+      periodStart: '',
+      periodEnd: '',
+      selectedYearFilter: 'all',
+      searchQuery: '',
+      currentDetailMonth: null,
+      confirmCallback: null
+    };
+
+    let chartMonthly = null;
+    let chartRaises = null;
+
+    function setLoading(show, text = '구글 시트 동기화 중...') {
+      document.getElementById('loading-text').textContent = text;
+      document.getElementById('loading-overlay').classList.toggle('hidden', !show);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function openConfirm(title, msg, onConfirm) {
+      document.getElementById('confirm-title').textContent = title;
+      document.getElementById('confirm-msg').textContent = msg;
+      state.confirmCallback = onConfirm;
+      document.getElementById('modal-confirm').classList.remove('hidden');
+    }
+
+    function fmtWon(val) {
+      if (val === null || val === undefined || isNaN(val)) return '-';
+      if (state.privacy) return '••••••원';
+      return Number(val).toLocaleString('ko-KR') + '원';
+    }
+
+    function fmtMan(val) {
+      if (val === null || val === undefined || isNaN(val)) return '-';
+      if (state.privacy) return '••••만';
+      return Math.round(val / 10000).toLocaleString('ko-KR') + '만';
+    }
+
+    function fmtPct(val, withSign = false) {
+      if (val === null || val === undefined || isNaN(val)) return '-';
+      const sign = withSign && val > 0 ? '+' : '';
+      return sign + Number(val).toFixed(2).replace(/\.00$/, '') + '%';
+    }
+
+    function setTheme(isDark, rerender = true) {
+      state.dark = isDark;
+      document.documentElement.classList.toggle('dark', isDark);
+      const btn = document.getElementById('btn-theme');
+      if (btn) btn.innerHTML = `<i data-lucide="${isDark ? 'sun' : 'moon'}" class="w-4 h-4"></i>`;
+      try { localStorage.setItem('salary_gas_dark', isDark ? '1' : '0'); } catch (e) {}
+      if (rerender) {
+        lucide.createIcons();
+        updatePeriodSummaryAndChart();
+        renderRaisesChart();
+      }
+    }
+
+    // Fetch-based Apps Script API Bridge (for Static Hosting PWA)
+    const CFG_KEY = 'salary_pwa_config_v1';
+    const CACHE_KEY = 'salary_pwa_data_cache_v1';
+    let deferredInstallPrompt = null;
+
+    function getConfig() {
+      try {
+        const raw = localStorage.getItem(CFG_KEY);
+        return raw ? JSON.parse(raw) : { url: '', token: '' };
+      } catch (e) { return { url: '', token: '' }; }
+    }
+
+    function saveConfig(url, token) {
+      try { localStorage.setItem(CFG_KEY, JSON.stringify({ url: url.trim(), token: token.trim() })); } catch (e) {}
+    }
+
+    function openSetupModal(closable = true) {
+      const cfg = getConfig();
+      document.getElementById('setup-url').value = cfg.url || '';
+      document.getElementById('setup-token').value = cfg.token || '';
+      document.getElementById('btn-setup-close').classList.toggle('hidden', !closable);
+      document.getElementById('modal-setup').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function applyServerData(raw, resetRange = false) {
+      const data = typeof raw === 'string' ? JSON.parse(raw) : (raw || {});
+      state.monthly = Array.isArray(data.monthly) ? data.monthly : [];
+      state.raises = Array.isArray(data.raises) ? data.raises : [];
+      state.syncedAt = data.syncedAt || '';
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+      if (resetRange || !state.periodStart) state.periodStart = state.monthly[0]?.급여월 || '';
+      if (resetRange || !state.periodEnd) state.periodEnd = state.monthly[state.monthly.length - 1]?.급여월 || '';
+      renderAll();
+    }
+
+    async function fetchFromSheet(resetRange = false) {
+      const cfg = getConfig();
+      if (!cfg.url || !cfg.token) {
+        setLoading(false);
+        openSetupModal(false);
+        return;
+      }
+      setLoading(true, '구글 시트 동기화 중...');
+      try {
+        const sep = cfg.url.includes('?') ? '&' : '?';
+        const res = await fetch(cfg.url + sep + 'token=' + encodeURIComponent(cfg.token));
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || '데이터 조회 실패');
+        setLoading(false);
+        applyServerData(json.data, resetRange);
+        showToast('시트 동기화 완료');
+      } catch (err) {
+        setLoading(false);
+        showToast('연결 오류: ' + (err.message || err));
+      }
+    }
+
+    async function postToSheet(actionPayload, loadingMsg, resetRange = false) {
+      const cfg = getConfig();
+      if (!cfg.url || !cfg.token) {
+        openSetupModal(true);
+        return;
+      }
+      setLoading(true, loadingMsg);
+      try {
+        const res = await fetch(cfg.url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({ ...actionPayload, token: cfg.token })
+        });
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error || '저장 실패');
+        setLoading(false);
+        applyServerData(json.data, resetRange);
+        showToast('구글 시트에 반영되었어요');
+      } catch (err) {
+        setLoading(false);
+        showToast('오류: ' + (err.message || err));
+      }
+    }
+
+    function renderAll() {
+      const latest = state.monthly[state.monthly.length - 1];
+      document.getElementById('header-subtitle').textContent = latest
+        ? `최근 ${latest.급여월} · 총 ${state.monthly.length}개월`
+        : '데이터 없음';
+      document.getElementById('sync-status-text').textContent = state.syncedAt
+        ? `마지막 동기화: ${state.syncedAt} (구글 시트 실시간 연결됨)`
+        : '구글 시트 연결 대기 중';
+
+      renderHome();
+      renderTableTab();
+      renderMonthlyTab();
+      renderSimulator();
+      lucide.createIcons();
+    }
+
+    function renderHome() {
+      const latestRaise = state.raises[state.raises.length - 1];
+      const firstRaise = state.raises[0];
+      const latestMonth = state.monthly[state.monthly.length - 1];
+
+      if (latestRaise) {
+        document.getElementById('hero-rank-badge').textContent = latestRaise.직급 || latestRaise.직위;
+        document.getElementById('hero-annual-salary').textContent = fmtWon(latestRaise.연봉);
+        document.getElementById('hero-monthly-fixed').textContent = fmtWon(latestRaise.월고정급);
+        document.getElementById('hero-recent-raise').textContent = latestRaise.인상률 !== null ? fmtPct(latestRaise.인상률, true) : '-';
+
+        const validRates = state.raises.filter(r => r.인상률 !== null).map(r => r.인상률);
+        const avgRate = validRates.length > 0 ? validRates.reduce((a, b) => a + b, 0) / validRates.length : 0;
+        document.getElementById('hero-avg-raise').textContent = validRates.length > 0 ? avgRate.toFixed(1) + '%' : '-';
+
+        if (firstRaise && firstRaise.연봉 > 0) {
+          const cum = ((latestRaise.연봉 - firstRaise.연봉) / firstRaise.연봉) * 100;
+          document.getElementById('hero-cum-raise').textContent = '+' + cum.toFixed(1) + '%';
+          document.getElementById('hero-cum-base').textContent = `${firstRaise.연도}년 대비`;
+        }
+      }
+
+      if (latestMonth) {
+        document.getElementById('kpi-latest-month').textContent = latestMonth.급여월;
+        document.getElementById('kpi-latest-net').textContent = fmtWon(latestMonth.실수령액);
+        document.getElementById('kpi-latest-gross').textContent = `지급 ${fmtWon(latestMonth.지급총액)}`;
+
+        const ytdYear = latestMonth.연도;
+        const ytdRows = state.monthly.filter(m => m.연도 === ytdYear);
+        const ytdSum = ytdRows.reduce((s, r) => s + r.실수령액, 0);
+        document.getElementById('kpi-ytd-year').textContent = `${ytdYear}년`;
+        document.getElementById('kpi-ytd-net').textContent = fmtWon(ytdSum);
+        document.getElementById('kpi-ytd-months').textContent = `${ytdRows.length}개월 누적`;
+      }
+
+      const refundRows = state.raises.filter(r => r.연말정산환급 !== null && r.연말정산환급 !== 0);
+      const refundSum = refundRows.reduce((s, r) => s + (r.연말정산환급 || 0), 0);
+      document.getElementById('kpi-tax-span').textContent = `${refundRows.length}개년`;
+      document.getElementById('kpi-tax-total').textContent = fmtWon(refundSum);
+
+      const startSel = document.getElementById('filter-start');
+      const endSel = document.getElementById('filter-end');
+      const months = state.monthly.map(m => m.급여월);
+      if (!months.includes(state.periodStart)) state.periodStart = months[0] || '';
+      if (!months.includes(state.periodEnd)) state.periodEnd = months[months.length - 1] || '';
+
+      const optsHtml = months.map(m => `<option value="${m}">${m}</option>`).join('');
+      startSel.innerHTML = optsHtml;
+      endSel.innerHTML = optsHtml;
+      startSel.value = state.periodStart;
+      endSel.value = state.periodEnd;
+
+      updatePeriodSummaryAndChart();
+    }
+
+    function updatePeriodSummaryAndChart() {
+      const s = state.periodStart;
+      const e = state.periodEnd;
+      const filtered = state.monthly.filter(m => (!s || m.급여월 >= s) && (!e || m.급여월 <= e));
+      const sumNet = filtered.reduce((acc, r) => acc + r.실수령액, 0);
+      const avgNet = filtered.length > 0 ? Math.round(sumNet / filtered.length) : 0;
+
+      document.getElementById('period-sum-net').textContent = fmtWon(sumNet);
+      document.getElementById('period-avg-label').textContent = `월평균 (${filtered.length}개월)`;
+      document.getElementById('period-avg-net').textContent = fmtWon(avgNet);
+
+      const canvas = document.getElementById('chart-monthly');
+      if (!canvas || typeof Chart === 'undefined') return;
+      if (chartMonthly) chartMonthly.destroy();
+
+      const textColor = state.dark ? '#94a3b8' : '#64748b';
+      const gridColor = state.dark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.2)';
+
+      chartMonthly = new Chart(canvas, {
+        type: 'line',
+        data: {
+          labels: filtered.map(r => r.급여월),
+          datasets: [
+            {
+              label: '실수령액',
+              data: filtered.map(r => Math.round(r.실수령액 / 10000)),
+              borderColor: '#2563eb',
+              backgroundColor: 'rgba(37, 99, 235, 0.12)',
+              fill: true,
+              tension: 0.28,
+              pointRadius: filtered.length > 36 ? 0 : 2.5,
+              borderWidth: 2
+            },
+            {
+              label: '지급총액',
+              data: filtered.map(r => Math.round(r.지급총액 / 10000)),
+              borderColor: '#94a3b8',
+              borderDash: [4, 4],
+              fill: false,
+              tension: 0.28,
+              pointRadius: 0,
+              borderWidth: 1.5
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', align: 'end', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => state.privacy ? `${ctx.dataset.label}: ••••만원` : `${ctx.dataset.label}: ${ctx.parsed.y.toLocaleString('ko-KR')}만원`
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: textColor, maxTicksLimit: 7, font: { size: 10 } }, grid: { display: false } },
+            y: { ticks: { color: textColor, font: { size: 10 }, callback: v => state.privacy ? '•••' : v + '만' }, grid: { color: gridColor } }
+          }
+        }
+      });
+    }
+
+    function renderTableTab() {
+      const container = document.getElementById('raise-cards');
+      const reversed = [...state.raises].reverse();
+      container.innerHTML = reversed.map(r => {
+        const badge = r.인상률 !== null
+          ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 tabular-nums">+${r.인상률.toFixed(1)}%</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300">시작</span>`;
+        const incText = r.인상액 !== null ? `전년 대비 +${fmtWon(r.인상액)}` : '최초 기준 연봉';
+        const refundTag = r.연말정산환급
+          ? `<span class="text-[11px] text-amber-600 dark:text-amber-400 tabular-nums">연말정산 +${fmtWon(r.연말정산환급)}</span>`
+          : `<span class="text-[11px] text-slate-400">환급 미반영</span>`;
+
+        return `
+          <div class="bg-white dark:bg-slate-800/90 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-sm font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums">${r.연도}</span>
+                <span class="text-sm font-bold">${r.직급}</span>
+                <span class="text-[11px] text-slate-400 tabular-nums">${r.적용월}</span>
+              </div>
+              ${badge}
+            </div>
+            <div class="mt-2.5 flex items-baseline justify-between">
+              <div>
+                <p class="text-lg font-extrabold tabular-nums">${fmtWon(r.연봉)}</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">${incText}</p>
+              </div>
+              <div class="text-right">
+                <p class="text-xs font-semibold text-slate-700 dark:text-slate-200 tabular-nums">월 ${fmtWon(r.월고정급)}</p>
+                <div class="mt-0.5">${refundTag}</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const byYear = {};
+      state.monthly.forEach(m => {
+        if (!byYear[m.연도]) byYear[m.연도] = { year: m.연도, count: 0, gross: 0, ded: 0, net: 0, ot: 0 };
+        byYear[m.연도].count += 1;
+        byYear[m.연도].gross += m.지급총액;
+        byYear[m.연도].ded += m.공제총액;
+        byYear[m.연도].net += m.실수령액;
+        byYear[m.연도].ot += m.잔업수당;
+      });
+      const yearsSorted = Object.values(byYear).sort((a, b) => b.year - a.year);
+      document.getElementById('yearly-table-body').innerHTML = yearsSorted.map(y => `
+        <tr>
+          <td class="py-2.5 text-left font-bold">${y.year}</td>
+          <td class="py-2.5 text-slate-500">${y.count}</td>
+          <td class="py-2.5">${fmtMan(y.gross)}</td>
+          <td class="py-2.5 font-bold text-blue-600 dark:text-blue-400">${fmtMan(y.net)}</td>
+          <td class="py-2.5">${fmtMan(Math.round(y.net / y.count))}</td>
+          <td class="py-2.5 text-slate-500">${fmtMan(y.ot)}</td>
+        </tr>
+      `).join('');
+
+      renderRaisesChart();
+    }
+
+    function renderRaisesChart() {
+      const canvas = document.getElementById('chart-raises');
+      if (!canvas || typeof Chart === 'undefined') return;
+      if (chartRaises) chartRaises.destroy();
+
+      const textColor = state.dark ? '#94a3b8' : '#64748b';
+      const gridColor = state.dark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.2)';
+
+      chartRaises = new Chart(canvas, {
+        type: 'bar',
+        data: {
+          labels: state.raises.map(r => `${r.연도}(${r.직위})`),
+          datasets: [
+            {
+              type: 'bar',
+              label: '연봉(만원)',
+              data: state.raises.map(r => Math.round(r.연봉 / 10000)),
+              backgroundColor: 'rgba(79, 70, 229, 0.78)',
+              borderRadius: 6,
+              yAxisID: 'y'
+            },
+            {
+              type: 'line',
+              label: '인상률(%)',
+              data: state.raises.map(r => r.인상률),
+              borderColor: '#10b981',
+              backgroundColor: '#10b981',
+              tension: 0.3,
+              pointRadius: 3.5,
+              borderWidth: 2,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', align: 'end', labels: { color: textColor, boxWidth: 10, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => ctx.dataset.yAxisID === 'y1'
+                  ? `인상률: ${ctx.parsed.y ?? '-'}%`
+                  : (state.privacy ? '연봉: ••••만원' : `연봉: ${ctx.parsed.y.toLocaleString('ko-KR')}만원`)
+              }
+            }
+          },
+          scales: {
+            x: { ticks: { color: textColor, font: { size: 10 } }, grid: { display: false } },
+            y: { position: 'left', ticks: { color: textColor, font: { size: 10 }, callback: v => state.privacy ? '••' : v + '만' }, grid: { color: gridColor } },
+            y1: { position: 'right', min: 0, max: 20, ticks: { color: '#10b981', font: { size: 10 }, callback: v => v + '%' }, grid: { display: false } }
+          }
+        }
+      });
+    }
+
+    function renderMonthlyTab() {
+      const years = [...new Set(state.monthly.map(m => m.연도))].sort((a, b) => b - a);
+      const chipsEl = document.getElementById('year-chips');
+      chipsEl.innerHTML = ['all', ...years.map(String)].map(y => {
+        const active = state.selectedYearFilter === y;
+        return `<button type="button" data-year-chip="${y}" class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold ${
+          active ? 'bg-blue-600 text-white shadow-sm' : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+        }">${y === 'all' ? '전체' : y + '년'}</button>`;
+      }).join('');
+
+      chipsEl.querySelectorAll('[data-year-chip]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          state.selectedYearFilter = btn.dataset.yearChip;
+          renderMonthlyTab();
+        });
+      });
+
+      const q = state.searchQuery.trim().toLowerCase();
+      const filtered = [...state.monthly].reverse().filter(m => {
+        if (state.selectedYearFilter !== 'all' && String(m.연도) !== state.selectedYearFilter) return false;
+        if (q && !(String(m.급여월 || '').includes(q) || String(m.부서 || '').toLowerCase().includes(q) || String(m.직위 || '').toLowerCase().includes(q))) return false;
+        return true;
+      });
+
+      const avg = filtered.length > 0 ? Math.round(filtered.reduce((s, r) => s + r.실수령액, 0) / filtered.length) : 0;
+      document.getElementById('monthly-count-label').textContent = `총 ${filtered.length}건`;
+      document.getElementById('monthly-filtered-avg').textContent = `평균 실수령 ${fmtWon(avg)}`;
+
+      const listEl = document.getElementById('monthly-list');
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="text-center py-10 text-xs text-slate-400">조건에 맞는 급여 내역이 없습니다.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map(m => `
+        <div data-open-detail="${m.급여월}" class="cursor-pointer bg-white dark:bg-slate-800/90 hover:border-blue-400 rounded-2xl p-4 border border-slate-200/80 dark:border-slate-700/70 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-extrabold tabular-nums">${m.급여월}</span>
+              <span class="text-[11px] text-slate-500 dark:text-slate-400">${m.부서} · ${m.직위}</span>
+            </div>
+            ${m.정산소득세 < 0 ? '<span class="px-1.5 py-0.5 rounded bg-amber-50 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 text-[10px] font-medium">연말정산 환급</span>' : ''}
+          </div>
+          <div class="mt-2.5 flex items-end justify-between">
+            <div class="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5 tabular-nums">
+              <div>지급 ${fmtWon(m.지급총액)}</div>
+              <div>공제 ${fmtWon(m.공제총액)}</div>
+            </div>
+            <div class="text-right">
+              <span class="text-[10px] text-slate-400 block">실수령액</span>
+              <span class="text-base font-extrabold text-blue-600 dark:text-blue-400 tabular-nums">${fmtWon(m.실수령액)}</span>
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      listEl.querySelectorAll('[data-open-detail]').forEach(el => {
+        el.addEventListener('click', () => openDetailModal(el.dataset.openDetail));
+      });
+    }
+
+    function openDetailModal(monthStr) {
+      const m = state.monthly.find(r => r.급여월 === monthStr);
+      if (!m) return;
+      state.currentDetailMonth = monthStr;
+      document.getElementById('detail-title').textContent = `${m.급여월} 급여명세서`;
+      document.getElementById('detail-sub').textContent = `${m.부서} · ${m.직위}`;
+      const netRatio = m.지급총액 > 0 ? Math.max(0, Math.min(100, Math.round((m.실수령액 / m.지급총액) * 100))) : 0;
+
+      const payItems = PAY_FIELDS.filter(k => m[k] !== 0).map(k => `
+        <div class="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80 last:border-0">
+          <span class="text-slate-600 dark:text-slate-300">${k}</span>
+          <span class="font-semibold tabular-nums">${fmtWon(m[k])}</span>
+        </div>`).join('');
+
+      const dedItems = DED_FIELDS.filter(k => m[k] !== 0).map(k => `
+        <div class="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/80 last:border-0">
+          <span class="text-slate-600 dark:text-slate-300">${k}</span>
+          <span class="font-semibold tabular-nums ${m[k] < 0 ? 'text-emerald-600 dark:text-emerald-400' : ''}">${fmtWon(m[k])}</span>
+        </div>`).join('');
+
+      document.getElementById('detail-body').innerHTML = `
+        <div class="rounded-2xl bg-slate-900 text-white p-4 space-y-2.5">
+          <div class="flex items-baseline justify-between">
+            <span class="text-xs text-slate-300">실수령액</span>
+            <span class="text-2xl font-extrabold tabular-nums">${fmtWon(m.실수령액)}</span>
+          </div>
+          <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden"><div class="h-full bg-blue-400 rounded-full" style="width:${netRatio}%"></div></div>
+          <div class="flex justify-between text-[11px] text-slate-300 tabular-nums">
+            <span>지급총액 ${fmtWon(m.지급총액)}</span>
+            <span>실수령 비율 ${netRatio}%</span>
+          </div>
+        </div>
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-blue-600 dark:text-blue-400">지급 내역</h4>
+          <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 px-4 py-2 text-xs">${payItems || '<p class="py-2 text-slate-400">내역 없음</p>'}</div>
+        </div>
+        <div class="space-y-2">
+          <h4 class="text-xs font-bold text-rose-600 dark:text-rose-400">공제 내역 (합계 ${fmtWon(m.공제총액)})</h4>
+          <div class="rounded-2xl bg-slate-50 dark:bg-slate-800/60 px-4 py-2 text-xs">${dedItems || '<p class="py-2 text-slate-400">내역 없음</p>'}</div>
+        </div>
+      `;
+      document.getElementById('modal-detail').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function buildMonthlyFormFields() {
+      document.getElementById('m-pay-fields').innerHTML = PAY_FIELDS.map(f => `
+        <div><label for="mf-${f}" class="block text-slate-500 mb-1">${f}</label>
+        <input id="mf-${f}" type="number" step="10" value="0" class="m-num-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 tabular-nums" /></div>
+      `).join('');
+      document.getElementById('m-ded-fields').innerHTML = DED_FIELDS.map(f => `
+        <div><label for="mf-${f}" class="block text-slate-500 mb-1">${f}</label>
+        <input id="mf-${f}" type="number" step="10" value="0" class="m-num-input w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 px-2.5 py-2 tabular-nums" /></div>
+      `).join('');
+      document.querySelectorAll('.m-num-input').forEach(inp => inp.addEventListener('input', recalcMonthlyForm));
+    }
+
+    function recalcMonthlyForm() {
+      let gross = 0, ded = 0;
+      PAY_FIELDS.forEach(f => { gross += Number(document.getElementById('mf-' + f).value) || 0; });
+      DED_FIELDS.forEach(f => { ded += Number(document.getElementById('mf-' + f).value) || 0; });
+      document.getElementById('m-calc-gross').textContent = gross.toLocaleString('ko-KR') + '원';
+      document.getElementById('m-calc-ded').textContent = ded.toLocaleString('ko-KR') + '원';
+      document.getElementById('m-calc-net').textContent = (gross - ded).toLocaleString('ko-KR') + '원';
+    }
+
+    function openMonthlyModal(editMonth = null) {
+      document.getElementById('form-monthly').reset();
+      const latest = state.monthly[state.monthly.length - 1];
+      if (editMonth) {
+        const rec = state.monthly.find(r => r.급여월 === editMonth);
+        if (!rec) return;
+        document.getElementById('monthly-form-title').textContent = `${editMonth} 급여 수정`;
+        document.getElementById('m-orig-month').value = editMonth;
+        document.getElementById('m-month').value = rec.급여월;
+        document.getElementById('m-dept').value = rec.부서;
+        document.getElementById('m-pos').value = rec.직위;
+        PAY_FIELDS.forEach(f => { document.getElementById('mf-' + f).value = rec[f] || 0; });
+        DED_FIELDS.forEach(f => { document.getElementById('mf-' + f).value = rec[f] || 0; });
+      } else {
+        document.getElementById('monthly-form-title').textContent = '새 월 급여 추가';
+        document.getElementById('m-orig-month').value = '';
+        let nextYm = new Date().toISOString().slice(0, 7);
+        if (latest && latest.급여월) {
+          const [y, mo] = latest.급여월.split('-').map(Number);
+          const d = new Date(y, mo, 1);
+          nextYm = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+        document.getElementById('m-month').value = nextYm;
+        document.getElementById('m-dept').value = latest ? latest.부서 : '';
+        document.getElementById('m-pos').value = latest ? latest.직위 : '';
+        PAY_FIELDS.forEach(f => {
+          const fixed = ['기본급', '직무수당', '직책수당', '자격수당'].includes(f);
+          document.getElementById('mf-' + f).value = (fixed && latest) ? (latest[f] || 0) : 0;
+        });
+        DED_FIELDS.forEach(f => {
+          const fixed = ['건강보험', '국민연금', '고용보험', '장기요양보험'].includes(f);
+          document.getElementById('mf-' + f).value = (fixed && latest) ? (latest[f] || 0) : 0;
+        });
+      }
+      recalcMonthlyForm();
+      document.getElementById('modal-monthly-form').classList.remove('hidden');
+      lucide.createIcons();
+    }
+
+    function renderSimulator(fromInput = false) {
+      const latestRaise = state.raises[state.raises.length - 1];
+      const baseAnnual = latestRaise ? latestRaise.연봉 : 50000000;
+      const recent = state.monthly.slice(-6).filter(m => m.지급총액 > 0 && m.정산소득세 === 0);
+      const dedRate = recent.length > 0
+        ? recent.reduce((s, r) => s + r.공제총액, 0) / recent.reduce((s, r) => s + r.지급총액, 0)
+        : 0.18;
+
+      document.getElementById('sim-deduction-badge').textContent = `최근 공제율 ${(dedRate * 100).toFixed(1)}%`;
+      const slider = document.getElementById('sim-rate-slider');
+      const targetInp = document.getElementById('sim-target-input');
+
+      let rate = Number(slider.value);
+      let targetAnnual = Math.round(baseAnnual * (1 + rate / 100));
+      if (fromInput) {
+        const manVal = Number(targetInp.value);
+        if (!isNaN(manVal) && manVal > 0) {
+          targetAnnual = Math.round(manVal * 10000);
+          rate = baseAnnual > 0 ? ((targetAnnual - baseAnnual) / baseAnnual) * 100 : 0;
+          slider.value = Math.max(0, Math.min(25, rate)).toFixed(1);
+        }
+      } else {
+        targetInp.value = Math.round(targetAnnual / 10000);
+      }
+
+      const diff = targetAnnual - baseAnnual;
+      const monthlyFixed = Math.round(targetAnnual / 12);
+      document.getElementById('sim-rate-display').textContent = `${rate >= 0 ? '+' : ''}${rate.toFixed(1)}%`;
+      document.getElementById('sim-result-annual').textContent = fmtWon(targetAnnual);
+      document.getElementById('sim-result-diff').textContent = `전년 대비 ${diff >= 0 ? '+' : ''}${fmtWon(diff)}`;
+      document.getElementById('sim-result-monthly').textContent = fmtWon(monthlyFixed);
+      document.getElementById('sim-result-net').textContent = `추정 월 실수령 ${fmtWon(Math.round(monthlyFixed * (1 - dedRate)))}`;
+    }
+
+    function exportCSV() {
+      const headers = ['급여월', '연도', '부서', '직위', ...PAY_FIELDS, '지급총액', ...DED_FIELDS, '공제총액', '실수령액'];
+      const lines = [headers.join(',')];
+      state.monthly.forEach(m => lines.push(headers.map(h => m[h] ?? '').join(',')));
+      const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `salary_backup_${new Date().toISOString().slice(0, 10)}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('CSV 파일을 저장했어요');
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const tab = btn.dataset.tab;
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+          document.getElementById('tab-' + tab).classList.remove('hidden');
+          document.querySelectorAll('.nav-btn').forEach(b => {
+            const active = b.dataset.tab === tab;
+            b.classList.toggle('text-blue-600', active);
+            b.classList.toggle('dark:text-blue-400', active);
+            b.classList.toggle('font-semibold', active);
+            b.classList.toggle('text-slate-500', !active);
+            b.classList.toggle('dark:text-slate-400', !active);
+          });
+          if (tab === 'home') updatePeriodSummaryAndChart();
+          if (tab === 'table') renderRaisesChart();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+      });
+
+      document.getElementById('btn-sync').addEventListener('click', () => fetchFromSheet(false));
+      document.getElementById('btn-sync-panel').addEventListener('click', () => fetchFromSheet(false));
+      document.getElementById('btn-privacy').addEventListener('click', () => {
+        state.privacy = !state.privacy;
+        document.getElementById('btn-privacy').innerHTML = `<i data-lucide="${state.privacy ? 'eye-off' : 'eye'}" class="w-4 h-4"></i>`;
+        renderAll();
+      });
+      document.getElementById('btn-theme').addEventListener('click', () => setTheme(!state.dark));
+      document.getElementById('btn-quick-add').addEventListener('click', () => openMonthlyModal(null));
+      document.getElementById('btn-export-csv').addEventListener('click', exportCSV);
+
+      document.getElementById('filter-start').addEventListener('change', (e) => {
+        state.periodStart = e.target.value;
+        updatePeriodSummaryAndChart();
+      });
+      document.getElementById('filter-end').addEventListener('change', (e) => {
+        state.periodEnd = e.target.value;
+        updatePeriodSummaryAndChart();
+      });
+
+      document.querySelectorAll('.period-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const range = btn.dataset.range;
+          const n = state.monthly.length;
+          if (n === 0) return;
+          const last = state.monthly[n - 1];
+          state.periodEnd = last.급여월;
+          if (range === 'all') state.periodStart = state.monthly[0].급여월;
+          else if (range === '3y') state.periodStart = state.monthly[Math.max(0, n - 36)].급여월;
+          else if (range === '1y') state.periodStart = state.monthly[Math.max(0, n - 12)].급여월;
+          else if (range === 'ytd') {
+            const firstOfYear = state.monthly.find(m => m.연도 === last.연도);
+            state.periodStart = firstOfYear ? firstOfYear.급여월 : last.급여월;
+          }
+          document.querySelectorAll('.period-btn').forEach(b => {
+            b.className = b === btn
+              ? 'period-btn px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-600 text-white'
+              : 'period-btn px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300';
+          });
+          document.getElementById('filter-start').value = state.periodStart;
+          document.getElementById('filter-end').value = state.periodEnd;
+          updatePeriodSummaryAndChart();
+        });
+      });
+
+      document.getElementById('monthly-search').addEventListener('input', (e) => {
+        state.searchQuery = e.target.value;
+        renderMonthlyTab();
+      });
+
+      document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => document.getElementById(btn.dataset.closeModal).classList.add('hidden'));
+      });
+
+      document.getElementById('btn-detail-edit').addEventListener('click', () => {
+        const ym = state.currentDetailMonth;
+        document.getElementById('modal-detail').classList.add('hidden');
+        openMonthlyModal(ym);
+      });
+
+      document.getElementById('btn-detail-delete').addEventListener('click', () => {
+        const ym = state.currentDetailMonth;
+        openConfirm('급여 내역 삭제', `${ym} 내역을 구글 시트에서 삭제할까요?`, () => {
+          document.getElementById('modal-detail').classList.add('hidden');
+          postToSheet({ action: 'deleteMonthly', month: ym }, '시트에서 삭제 중...', false);
+        });
+      });
+
+      document.getElementById('form-monthly').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const origMonth = document.getElementById('m-orig-month').value;
+        const ym = document.getElementById('m-month').value;
+        if (!ym) return;
+
+        const rec = {
+          급여월: ym,
+          연도: Number(ym.slice(0, 4)),
+          부서: document.getElementById('m-dept').value.trim(),
+          직위: document.getElementById('m-pos').value.trim()
+        };
+        let gross = 0, ded = 0;
+        PAY_FIELDS.forEach(f => { const v = Number(document.getElementById('mf-' + f).value) || 0; rec[f] = v; gross += v; });
+        DED_FIELDS.forEach(f => { const v = Number(document.getElementById('mf-' + f).value) || 0; rec[f] = v; ded += v; });
+        rec.지급총액 = gross;
+        rec.공제총액 = ded;
+        rec.실수령액 = gross - ded;
+
+        document.getElementById('modal-monthly-form').classList.add('hidden');
+        postToSheet({ action: 'saveMonthly', record: rec, origMonth: origMonth }, '구글 시트에 저장 중...', true);
+      });
+
+      document.getElementById('sim-rate-slider').addEventListener('input', () => renderSimulator(false));
+      document.getElementById('sim-target-input').addEventListener('input', () => renderSimulator(true));
+
+      document.getElementById('btn-confirm-cancel').addEventListener('click', () => {
+        document.getElementById('modal-confirm').classList.add('hidden');
+        state.confirmCallback = null;
+      });
+      document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+        document.getElementById('modal-confirm').classList.add('hidden');
+        if (typeof state.confirmCallback === 'function') state.confirmCallback();
+        state.confirmCallback = null;
+      });
+    }
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      const btn = document.getElementById('btn-install-pwa');
+      if (btn) btn.classList.remove('hidden');
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      buildMonthlyFormFields();
+      bindEvents();
+
+      document.getElementById('btn-open-setup').addEventListener('click', () => openSetupModal(true));
+      document.getElementById('btn-setup-close').addEventListener('click', () => {
+        document.getElementById('modal-setup').classList.add('hidden');
+      });
+      document.getElementById('form-setup').addEventListener('submit', (e) => {
+        e.preventDefault();
+        saveConfig(document.getElementById('setup-url').value, document.getElementById('setup-token').value);
+        document.getElementById('modal-setup').classList.add('hidden');
+        fetchFromSheet(true);
+      });
+      document.getElementById('btn-install-pwa').addEventListener('click', async () => {
+        if (!deferredInstallPrompt) return;
+        deferredInstallPrompt.prompt();
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+        document.getElementById('btn-install-pwa').classList.add('hidden');
+      });
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      }
+
+      try { if (localStorage.getItem('salary_gas_dark') === '1') setTheme(true, false); } catch (e) {}
+      try {
+        const cached = localStorage.getItem(CACHE_KEY);
+        if (cached) applyServerData(JSON.parse(cached), true);
+      } catch (e) {}
+
+      lucide.createIcons();
+      fetchFromSheet(true);
+    });
+  </script>
+</body>
+</html>
